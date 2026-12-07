@@ -52,7 +52,13 @@ export function stageShot(name, state) {
     click(state, 'pip');
     return;
   }
-  // cover: the fresh studio, Pip mid-line, every hotspot labelled, inventory with
-  // the Brush and the Sketchbook. The twist is written in the dialogue line itself.
+  // cover: the room caught MID-UNPAINTING. The clock and the red pot are already
+  // gone — dashed FORGOTTEN outlines on the left — while the easel, the cat and
+  // the door are still fully painted on the right. The twist reads in the first
+  // frame, at thumbnail size, without reading the title. Inventory already
+  // holds the two paint blobs, and the title bar reads UN-PAINTED 2.
+  click(state, 'clock');
+  click(state, 'pot');
+  state.dialogue = 'PIP: "Look — the CLOCK and the RED POT are already gone. Un-painted, and the room has forgotten them. Every click does that."';
   state.hover = 'cat';
 }

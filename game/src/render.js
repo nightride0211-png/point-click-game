@@ -16,6 +16,18 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/** Deterministic PRNG (mulberry32): screenshots must be byte-identical across runs,
+    so no Math.random() anywhere in the render path. */
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function blob(ctx, x, y, rx, ry, color, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -26,18 +38,20 @@ function blob(ctx, x, y, rx, ry, color, alpha = 1) {
   ctx.restore();
 }
 
-/** A few loose brush strokes over a shape, for the painted look. */
-function strokes(ctx, x, y, w, h, color, n = 8) {
+/** A few loose brush strokes over a shape, for the painted look.
+    Seeded, so the same frame is drawn every run. */
+function strokes(ctx, x, y, w, h, color, n = 8, seed = 1) {
+  const r = rng(seed);
   ctx.save();
   ctx.strokeStyle = color;
   ctx.globalAlpha = 0.35;
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   for (let i = 0; i < n; i += 1) {
-    const sx = x + Math.random() * w, sy = y + Math.random() * h;
+    const sx = x + r() * w, sy = y + r() * h;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + 14 + Math.random() * 26, sy + (Math.random() - 0.5) * 10);
+    ctx.lineTo(sx + 14 + r() * 26, sy + (r() - 0.5) * 10);
     ctx.stroke();
   }
   ctx.restore();
@@ -58,10 +72,10 @@ function tag(ctx, x, y, text, highlight) {
   ctx.restore();
 }
 
-function ghostOutline(ctx, h) {
+function ghostOutline(ctx, h, color = 'rgba(43,29,18,0.55)') {
   ctx.save();
   ctx.setLineDash([7, 6]);
-  ctx.strokeStyle = 'rgba(43,29,18,0.55)';
+  ctx.strokeStyle = color;
   ctx.lineWidth = 2.5;
   if (h.shape === 'circle') {
     ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.stroke();
@@ -127,14 +141,49 @@ function drawPip(ctx, x, y, scale, gone) {
 // ---- Room scenes ----
 function drawStudio(ctx, state) {
   const room = ROOMS.studio;
-  ctx.fillStyle = room.wall; ctx.fillRect(0, 54, 1280, 340);
-  ctx.fillStyle = room.wallLow; ctx.fillRect(0, 380, 1280, 14);
-  ctx.fillStyle = room.floor; ctx.fillRect(0, 394, 1280, 166);
-  strokes(ctx, 0, 60, 1280, 330, '#ffffff', 26);
-  // rug
+  // Deep warm wall: a gradient, not a flat sheet — dusk light from the window.
+  const wallGrad = ctx.createLinearGradient(0, 54, 0, 394);
+  wallGrad.addColorStop(0, '#ffcf7d');
+  wallGrad.addColorStop(1, '#f0a24c');
+  ctx.fillStyle = wallGrad; ctx.fillRect(0, 54, 1280, 340);
+  // skirting board
+  ctx.fillStyle = '#a06a35'; ctx.fillRect(0, 378, 1280, 16);
+  ctx.fillStyle = 'rgba(255,246,224,0.5)'; ctx.fillRect(0, 378, 1280, 3);
+  // floorboards
+  const floorGrad = ctx.createLinearGradient(0, 394, 0, 568);
+  floorGrad.addColorStop(0, '#c98a4b');
+  floorGrad.addColorStop(1, '#a96f36');
+  ctx.fillStyle = floorGrad; ctx.fillRect(0, 394, 1280, 174);
+  ctx.strokeStyle = 'rgba(43,29,18,0.25)'; ctx.lineWidth = 2;
+  for (const y of [424, 456, 488, 520, 550]) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1280, y); ctx.stroke();
+  }
+  for (const [x, y] of [[180, 394, 424], [520, 424, 456], [900, 456, 488], [320, 488, 520], [760, 520, 550]]) {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 32); ctx.stroke();
+  }
+  strokes(ctx, 0, 60, 1280, 330, '#ffffff', 26, 11);
+  // warm light shaft from the window onto the floor
+  ctx.save();
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = '#ffe9a8';
+  ctx.beginPath();
+  ctx.moveTo(90, 262); ctx.lineTo(260, 262); ctx.lineTo(430, 560); ctx.lineTo(170, 560);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // soft shadows under the furniture and the painter
+  for (const [x, y, rx] of [[545, 518, 78], [700, 432, 66], [1017, 414, 120], [198, 544, 56], [1220, 442, 52], [895, 514, 48], [315, 472, 34]]) {
+    blob(ctx, x, y, rx, 11, 'rgba(43,29,18,0.20)');
+  }
+  // rug, with a gold border and diamonds
   ctx.fillStyle = '#c94f6d'; rr(ctx, 380, 470, 460, 78, 20); ctx.fill();
   ctx.fillStyle = '#e8a0b0'; rr(ctx, 400, 482, 420, 54, 14); ctx.fill();
-  // window: blue sky, sun, hills
+  ctx.strokeStyle = '#f5b301'; ctx.lineWidth = 2.5;
+  rr(ctx, 408, 490, 404, 38, 10); ctx.stroke();
+  ctx.fillStyle = '#c94f6d';
+  for (const dx of [470, 610, 750]) {
+    ctx.beginPath(); ctx.moveTo(dx, 501); ctx.lineTo(dx + 8, 509); ctx.lineTo(dx, 517); ctx.lineTo(dx - 8, 509); ctx.closePath(); ctx.fill();
+  }
+  // window: blue sky, sun, hills — plus deep red curtains
   const win = HOTSPOTS.find((h) => h.id === 'window');
   ctx.fillStyle = '#7ec8f7'; ctx.fillRect(win.x, win.y, win.w, win.h);
   blob(ctx, win.x + 150, win.y + 42, 26, 26, '#ffe95e');
@@ -145,6 +194,42 @@ function drawStudio(ctx, state) {
   ctx.strokeStyle = '#7a4a21'; ctx.lineWidth = 8;
   ctx.strokeRect(win.x, win.y, win.w, win.h);
   ctx.beginPath(); ctx.moveTo(win.x + win.w / 2, win.y); ctx.lineTo(win.x + win.w / 2, win.y + win.h); ctx.stroke();
+  ctx.fillStyle = '#a83246';
+  ctx.beginPath(); ctx.moveTo(56, 84); ctx.lineTo(104, 84); ctx.lineTo(96, 268); ctx.lineTo(62, 268); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(282, 84); ctx.lineTo(234, 84); ctx.lineTo(242, 268); ctx.lineTo(276, 268); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#c94f6d';
+  ctx.fillRect(52, 84, 236, 10);
+  // shelf of paint jars on the wall, between window and clock
+  ctx.fillStyle = '#7a4a21'; ctx.fillRect(300, 122, 220, 10);
+  ctx.fillRect(312, 132, 10, 14); ctx.fillRect(498, 132, 10, 14);
+  const jarColors = ['#e5484d', '#4db2e8', '#f5b301', '#3f9e4d', '#8a5a9e'];
+  jarColors.forEach((c, i) => {
+    const jx = 316 + i * 40;
+    ctx.fillStyle = c; rr(ctx, jx, 96, 28, 26, 6); ctx.fill();
+    ctx.fillStyle = '#fff6e0'; ctx.fillRect(jx + 4, 92, 20, 6);
+    blob(ctx, jx + 14, jx % 2 ? 104 : 112, 5, 4, 'rgba(255,255,255,0.45)');
+  });
+  // two small framed paintings on the wall, between clock and easel
+  for (const [fx, mini] of [[672, 'sun'], [744, 'hill']]) {
+    ctx.fillStyle = '#fff6e0'; ctx.fillRect(fx, 72, 56, 46);
+    ctx.strokeStyle = '#f5b301'; ctx.lineWidth = 4; ctx.strokeRect(fx, 72, 56, 46);
+    ctx.fillStyle = '#7ec8f7'; ctx.fillRect(fx + 5, 77, 46, 24);
+    if (mini === 'sun') blob(ctx, fx + 34, 88, 8, 8, '#ffe95e');
+    ctx.fillStyle = '#5fbf6a';
+    ctx.beginPath(); ctx.moveTo(fx + 5, 112); ctx.quadraticCurveTo(fx + 28, 96, fx + 51, 112);
+    ctx.lineTo(fx + 51, 113); ctx.lineTo(fx + 5, 113); ctx.closePath(); ctx.fill();
+  }
+  // standing lamp with a warm glow, left of the rug
+  const lampGlow = ctx.createRadialGradient(315, 318, 8, 315, 318, 100);
+  lampGlow.addColorStop(0, 'rgba(255,214,110,0.35)');
+  lampGlow.addColorStop(1, 'rgba(255,214,110,0)');
+  ctx.fillStyle = lampGlow; ctx.beginPath(); ctx.arc(315, 318, 100, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#7a4a21'; ctx.fillRect(311, 340, 8, 128);
+  ctx.fillStyle = '#2b1d12'; ctx.beginPath(); ctx.ellipse(315, 470, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e5484d';
+  ctx.beginPath(); ctx.moveTo(292, 300); ctx.lineTo(338, 300); ctx.lineTo(330, 342); ctx.lineTo(300, 342); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f5b301'; ctx.fillRect(290, 298, 50, 5);
+  blob(ctx, 315, 322, 14, 10, '#ffe9a8');
   // clock
   const clock = HOTSPOTS.find((h) => h.id === 'clock');
   if (!state.unpainted.has('clock')) {
@@ -164,6 +249,17 @@ function drawStudio(ctx, state) {
   ctx.fillStyle = '#fff6e0'; ctx.fillRect(easel.x + 18, easel.y + 12, easel.w - 36, easel.h - 70);
   ctx.strokeStyle = '#7a4a21'; ctx.lineWidth = 5; ctx.strokeRect(easel.x + 18, easel.y + 12, easel.w - 36, easel.h - 70);
   blob(ctx, easel.x + easel.w / 2, easel.y + 78, 34, 34, '#ffe95e');
+  ctx.strokeStyle = '#f5b301'; ctx.lineWidth = 3;
+  for (let i = 0; i < 6; i += 1) {
+    const a = -Math.PI / 2 + (i - 2.5) * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(easel.x + easel.w / 2 + Math.cos(a) * 40, easel.y + 78 + Math.sin(a) * 40);
+    ctx.lineTo(easel.x + easel.w / 2 + Math.cos(a) * 50, easel.y + 78 + Math.sin(a) * 50);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#2b1d12'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(easel.x + 60, easel.y + 52, 7, Math.PI, 0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(easel.x + 78, easel.y + 46, 7, Math.PI, 0); ctx.stroke();
   ctx.fillStyle = '#5fbf6a';
   ctx.beginPath(); ctx.moveTo(easel.x + 18, easel.y + 150); ctx.quadraticCurveTo(easel.x + easel.w / 2, easel.y + 120, easel.x + easel.w - 18, easel.y + 150);
   ctx.lineTo(easel.x + easel.w - 18, easel.y + easel.h - 58); ctx.lineTo(easel.x + 18, easel.y + easel.h - 58); ctx.closePath(); ctx.fill();
@@ -198,7 +294,32 @@ function drawStudio(ctx, state) {
     blob(ctx, door.x + 48, door.y + 70, 16, 16, '#ffe95e');
   } else {
     blob(ctx, door.x + 20, door.y + 160, 8, 8, '#f5b301');
+    ctx.fillStyle = '#f5b301'; ctx.fillRect(door.x + 14, door.y + 152, 12, 16);
   }
+  // stool with a palette, right of the rug
+  ctx.fillStyle = '#8a5a3b';
+  ctx.beginPath(); ctx.ellipse(895, 462, 44, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(866, 472, 10, 40); ctx.fillRect(914, 472, 10, 40);
+  blob(ctx, 895, 448, 30, 15, '#fff6e0');
+  blob(ctx, 880, 444, 5, 5, '#e5484d');
+  blob(ctx, 895, 440, 5, 5, '#4db2e8');
+  blob(ctx, 910, 446, 5, 5, '#f5b301');
+  // paint tubes and a brush jar on the floor, left of the door
+  const tubeColors = ['#e5484d', '#4db2e8', '#f5b301', '#3f9e4d'];
+  [[995, 505], [1035, 520], [1075, 500], [1115, 518]].forEach(([tx, ty], i) => {
+    ctx.fillStyle = tubeColors[i]; rr(ctx, tx, ty, 34, 12, 5); ctx.fill();
+    ctx.fillStyle = '#c9d8e8'; ctx.fillRect(tx + 30, ty + 2, 6, 8);
+  });
+  ctx.fillStyle = '#bcd6e8'; rr(ctx, 978, 470, 26, 34, 6); ctx.fill();
+  ctx.strokeStyle = '#7a4a21'; ctx.lineWidth = 4;
+  for (const [bx, tip] of [[984, 448], [991, 442], [998, 450]]) {
+    ctx.beginPath(); ctx.moveTo(bx, 474); ctx.lineTo(bx + 4, tip); ctx.stroke();
+  }
+  // paint splats on the floorboards
+  blob(ctx, 372, 556, 10, 5, '#e5484d');
+  blob(ctx, 850, 553, 8, 4, '#4db2e8');
+  blob(ctx, 962, 550, 9, 4, '#f5b301');
+  blob(ctx, 1150, 556, 7, 4, '#3f9e4d');
   // Pip stands in the middle of his studio
   drawPip(ctx, 700, 330, 1.15, false);
 }
@@ -213,14 +334,30 @@ function drawGarden(ctx, state) {
   ctx.fillRect(0, 394, 1280, 166);
   if (night) {
     ctx.fillStyle = '#fff6e0';
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < 70; i += 1) {
       const sx = (i * 173) % 1280, sy = 70 + ((i * 97) % 260);
       ctx.fillRect(sx, sy, 3, 3);
+    }
+    // a few brighter stars with a halo
+    for (const [bx, by] of [[420, 110], [760, 90], [980, 150], [180, 200], [1140, 100]]) {
+      blob(ctx, bx, by, 7, 7, 'rgba(255,246,224,0.35)');
+      ctx.fillStyle = '#fff6e0';
+      ctx.fillRect(bx - 2, by - 2, 4, 4);
     }
     blob(ctx, 200, 120, 40, 40, '#e8f4ff', 0.9);
     blob(ctx, 200, 120, 30, 30, '#c9d8e8', 0.9);
   }
-  strokes(ctx, 0, 60, 1280, 330, '#ffffff', 20);
+  strokes(ctx, 0, 60, 1280, 330, '#ffffff', 20, 22);
+  // distant hills on the horizon, and a low hedge along the grass line
+  ctx.fillStyle = night ? '#1d3a2a' : '#4d8f57';
+  ctx.beginPath(); ctx.moveTo(0, 394);
+  ctx.quadraticCurveTo(320, 330, 640, 388);
+  ctx.quadraticCurveTo(960, 336, 1280, 390);
+  ctx.lineTo(1280, 394); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = night ? '#24402e' : '#3f9e4d';
+  for (let hx = 0; hx < 1280; hx += 64) {
+    blob(ctx, hx + 32, 392, 34, 12, night ? '#24402e' : '#3f9e4d');
+  }
   // tree
   const tree = HOTSPOTS.find((h) => h.id === 'tree');
   if (!state.unpainted.has('tree')) {
@@ -270,6 +407,14 @@ function drawGarden(ctx, state) {
   ctx.fillRect(bench.x, bench.y - 44, bench.w, 14);
   ctx.fillRect(bench.x + 8, bench.y + 14, 12, 44);
   ctx.fillRect(bench.x + bench.w - 20, bench.y + 14, 12, 44);
+  // wildflowers on the grass, in the empty stretches
+  const flowerColors = ['#e5484d', '#ffe95e', '#fff6e0', '#f78fb3', '#e5484d', '#ffe95e'];
+  [[60, 500], [100, 530], [150, 480], [380, 520], [430, 545], [760, 500], [800, 535], [1090, 520], [1140, 490]].forEach(([fx, fy], i) => {
+    ctx.strokeStyle = night ? '#2e6b38' : '#2e7d32'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 16); ctx.stroke();
+    blob(ctx, fx, fy - 20, 6, 6, flowerColors[i % flowerColors.length]);
+    blob(ctx, fx - 2, fy - 22, 2, 2, '#fff6e0');
+  });
   // fireflies at night
   if (night && state.fireflyOut && !state.flags.fireflyTaken) {
     ctx.fillStyle = '#ffe95e';
@@ -300,7 +445,7 @@ function drawAttic(ctx, state) {
   // roof beams
   ctx.strokeStyle = '#5e3a22'; ctx.lineWidth = 16;
   ctx.beginPath(); ctx.moveTo(0, 54); ctx.lineTo(640, 190); ctx.lineTo(1280, 54); ctx.stroke();
-  strokes(ctx, 0, 60, 1280, 330, '#ffffff', 16);
+  strokes(ctx, 0, 60, 1280, 330, '#ffffff', 16, 33);
   // round window
   const win = HOTSPOTS.find((h) => h.id === 'atticwindow');
   blob(ctx, win.x, win.y, win.r, win.r, '#7ec8f7');
@@ -447,7 +592,9 @@ function drawParticles(ctx, state) {
 
 function drawRevealed(ctx, state) {
   for (const s of revealedSpots(state)) {
-    const pulse = 1 + 0.12 * Math.sin(Date.now() / 180);
+    // Fixed pulse: the reveal glow must be identical in every run, or the
+    // staged screenshots change from frame to frame.
+    const pulse = 1;
     ctx.save();
     ctx.translate(s.x, s.y);
     ctx.scale(pulse, pulse);
@@ -502,8 +649,12 @@ export function draw(ctx, state) {
   else if (state.room === 'garden') drawGarden(ctx, state);
   else drawAttic(ctx, state);
   // ghost outlines + name tags for every hotspot in this room
+  // At night the dark dashed outline is invisible against the dark sky, so the
+  // garden's ghosts are drawn pale.
+  const ghostColor = (state.room === 'garden' && state.flags.night)
+    ? 'rgba(255,246,224,0.85)' : undefined;
   for (const h of HOTSPOTS.filter((x) => x.room === state.room)) {
-    if (state.unpainted.has(h.id)) { ghostOutline(ctx, h); continue; }
+    if (state.unpainted.has(h.id)) { ghostOutline(ctx, h, ghostColor); continue; }
     const hovered = state.hover === h.id;
     const cx = h.shape === 'circle' ? h.x : h.x + h.w / 2;
     let cy = h.shape === 'circle' ? h.y - h.r - 16 : h.y - 14;
